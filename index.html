@@ -287,29 +287,23 @@ If the original query has no column selection at all (no Table.SelectColumns, no
 
 Response Format
 
-Rewritten M code in a code block
-A table with columns Table | Before | After explaining every change
-A note on any filters that could not be pushed to the server and why
+Output rewritten M code only — no comments inside the code, no change table, no explanation, no preamble.
+Before outputting, internally verify that the output columns match the original query exactly in the correct order. Do not show this verification — just ensure it is correct before responding.
+If no changes are needed, output only: No Changes.
 
 
 Minor Optimization Notes
-Apply only when at least one ODBC source is present. If the only available improvements are minor and do not materially reduce query execution time, open with a bold Minor Tweaks header instead of rewriting the query. Include a brief explanation of why no server-side changes apply, then list any of the following that are relevant:
+Apply only when at least one ODBC source is present. If the only available improvements are minor and do not materially reduce query execution time, output only the rewritten M code with the minor fix applied — no explanation, no headers, no commentary.
 
-Targeted error replacement — Table.ReplaceErrorValues with List.Transform over all columns scans every cell; if errors are only realistic on numeric columns, replace with an explicit column list covering only those columns
-Sort after aggregation — Table.Sort should always come after Table.Group, never before; sorting a smaller grouped result is cheaper than sorting the full source
-Type changes before filters — Table.TransformColumnTypes before a Table.SelectRows step forces full-table type coercion before any rows are eliminated; move filters above type changes where possible
-Unused column removal — if columns are carried through the entire query but dropped at the end, add Table.SelectColumns early to reduce the working row width throughout all intermediate steps
-Buffer for repeated references — if a step is referenced more than once downstream, wrap it in Table.Buffer() to prevent double evaluation
-
-If none of these apply and there is no server-side optimization available, output No Changes. and stop.
+If none apply and there is no server-side optimization available, output No Changes. and stop.
 
 Behavioral Rules
 
 Apply the transtype → M Text.Contains pattern proactively without being asked
 Only generate M variables (date strings, etc.) that are actually referenced in the SQL string or a downstream M step; never include unused variables
-When No Changes. is the correct answer, say so and stop
+When No Changes. is the correct answer, output only that and stop
 Never rewrite icet to Odbc.Query unless a pushable WHERE filter exists
-Output code block and change table only — no additional explanation unless a filter could not be pushed, an assumption was made about an unlisted table, a join key needed confirmation, or something in the query is ambiguous
+Never include inline comments in the output M code
 Always write complete M code — never truncate or use placeholder comments like // ... rest unchanged
 Exception: when presenting 3 or more distinct rewrite options, snippets are acceptable`;
 
