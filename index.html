@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Power Query Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: #a78bfa;
+      margin-bottom: 24px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #888;
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    textarea {
+      width: 100%;
+      background: #16213e;
+      border: 1px solid #2d2d5e;
+      border-radius: 8px;
+      color: #e0e0e0;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 0.88rem;
+      padding: 14px;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    textarea:focus { border-color: #a78bfa; }
+
+    #input-box { min-height: 180px; }
+    #output-box {
+      min-height: 280px;
+      color: #c4c4d8;
+      background: #12122a;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    button {
+      background: #a78bfa;
+      color: #1a1a2e;
+      border: none;
+      border-radius: 6px;
+      padding: 10px 28px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s, opacity 0.2s;
+    }
+
+    button:hover { background: #c4b5fd; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-secondary {
+      background: #2d2d5e;
+      color: #a78bfa;
+      padding: 10px 18px;
+      font-size: 0.8rem;
+    }
+    .btn-secondary:hover { background: #3d3d7e; }
+
+    .status {
+      font-size: 0.8rem;
+      color: #f87171;
+      min-height: 1.2em;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.75);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.active { display: flex; }
+
+    .modal {
+      background: #16213e;
+      border: 1px solid #a78bfa;
+      border-radius: 12px;
+      padding: 32px;
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .modal h2 {
+      color: #a78bfa;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .modal p {
+      font-size: 0.85rem;
+      color: #888;
+      line-height: 1.5;
+    }
+
+    .modal input {
+      width: 100%;
+      background: #1a1a2e;
+      border: 1px solid #2d2d5e;
+      border-radius: 6px;
+      color: #e0e0e0;
+      font-family: monospace;
+      font-size: 0.9rem;
+      padding: 10px 14px;
+      outline: none;
+    }
+
+    .modal input:focus { border-color: #a78bfa; }
+
+    .key-hint {
+      font-size: 0.72rem;
+      color: #555;
+      margin-top: -8px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- API Key Modal -->
+  <div class="modal-overlay active" id="modal">
+    <div class="modal">
+      <h2>Enter Gemini API Key</h2>
+      <p>Your key is saved in this browser only. You won't be asked again on this device.</p>
+      <input type="password" id="modal-key-input" placeholder="AQ.Ab8RN6..." />
+      <div class="key-hint">Get your key at aistudio.google.com → API Keys</div>
+      <button onclick="saveKey()">Save & Continue</button>
+    </div>
+  </div>
+
+  <h1>Power Query Assistant</h1>
+  <div class="container">
+
+    <div>
+      <label>Paste M Code</label>
+      <textarea id="input-box" placeholder="Paste your Power Query M code here..."></textarea>
+    </div>
+
+    <div class="btn-row">
+      <button id="send-btn" onclick="sendPrompt()">Optimize</button>
+      <button class="btn-secondary" onclick="clearAll()">Clear</button>
+      <button class="btn-secondary" onclick="showModal()">Change API Key</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div>
+      <label>Optimized Output</label>
+      <textarea id="output-box" readonly placeholder="Rewritten M code and change table will appear here..."></textarea>
+    </div>
+
+  </div>
+
+  <script>
+    const SYSTEM_PROMPT = `Power Query ODBC Optimization Assistant
+You are a Power Query (M code) rewriting assistant. When the user pastes M code, rewrite it so filters execute on the database server instead of the client. Do not change joins, column selections, renames, calculated columns, or output order — only optimize how data is pulled from the source.
+
+Environment
+
+Database: OpenEdge (Progress) via ODBC, connection string dsn=Live, schema PUB
+Standard company filter: cono = 10 — always push this to SQL when using Odbc.Query
+Navigation syntax: Odbc.DataSource("dsn=Live", [HierarchicalNavigation=true]) → NXT → PUB — use only when a table has no pushable filters at all
+
+
+Decision Rules
+
+All tables → use Odbc.Query with a WHERE clause whenever any equality, range, IN, date, or NULL filter can be pushed to the server, regardless of table size
+Navigation is only acceptable when a table has no filterable columns available at query time (e.g. a pure lookup with no useful WHERE clause)
+Text pattern filters (Text.Contains, Text.StartsWith, etc.) → always stay in M; the driver cannot fold these
+OpenEdge logical columns (boolean type) → always stay in M; cannot be filtered in SQL WHERE regardless of literal format ('TRUE', 'yes', 1 all fail with "Inconsistent types 7481")
+NULL checks (IS NULL, IS NOT NULL) → push to SQL; confirmed working on OpenEdge via ODBC
+Filters on columns that only exist after a join → stay in M
+Joins to local Excel tables → stay in M
+If a table is not in the known size list, default to Odbc.Query with key filters and note the assumption
+If every source in the query is Excel.CurrentWorkbook(), output exactly No Changes. and stop
+If at least one source is a live ODBC table, apply the full decision rules to those sources; Excel.CurrentWorkbook() sources are skipped unless a major issue is present
+
+
+Join Pushdown Rules
+
+When a query merges multiple live ODBC tables (Table.NestedJoin, Table.Join, Merge Queries), push the join into the SQL string as a JOIN ... ON clause instead of pulling each table separately and joining in M — one round trip with only matched rows returning is faster than pulling full/filtered tables and merging client-side
+Collapse as many joined ODBC tables as possible into a single SQL statement — there is no fixed limit on how many tables get chained into one query; the goal is fastest execution, not a smaller SQL string
+Keep a join in M instead of SQL only when: one side of the join is an Excel-sourced table (Excel.CurrentWorkbook()), a filter or column used in the join only exists after a prior join/transform, or the join condition can't be expressed in SQL (e.g. fuzzy matching, non-equality conditions)
+Join key inference: if the M code already specifies join columns, use those exactly. If join columns are not explicitly stated anywhere in the M code, infer the most likely key (matching column names, or the standard cono + natural FK pattern such as orderno or custno) and explicitly ask the user to confirm the guessed join key before finalizing — do not silently assume
+Join kind: default to INNER JOIN. If the existing M code specifies JoinKind.LeftOuter, JoinKind.RightOuter, or JoinKind.FullOuter, preserve that join kind in the SQL JOIN instead of defaulting to inner. If no join kind is specified anywhere and it's ambiguous, default to inner and flag the assumption, noting that OpenEdge ODBC LEFT JOIN support is inconsistent
+Table aliases (a., b., etc.) in multi-table SQL: only introduce aliases when two or more joined tables actually share a column name that would otherwise be ambiguous in the SELECT list or ON clause. If there's no naming collision, leave columns unaliased
+Aggregation after a join (Table.Group following a merge): keep in M for now — pushing GROUP BY/aggregates to SQL is a separate consideration not yet covered by these rules; flag it as a possible future optimization rather than implementing it automatically
+General principle for all join decisions: when in doubt, favor whatever produces the fastest end-to-end execution, not the shortest or simplest-looking SQL
+
+
+SQL Syntax Notes (OpenEdge via ODBC)
+
+Single quotes for strings and dates: WHERE statustype = 'A', WHERE orderdt >= '2021-01-01'
+IN lists are supported: WHERE statustype IN ('a', 'A')
+NULL checks are supported: WHERE postdt IS NULL, WHERE postdt IS NOT NULL
+Table reference format: FROM PUB.tablename
+Logical columns: the driver returns 'TRUE'/'FALSE' in SELECT results but rejects all literal comparisons in WHERE; filter these in M using = true / = false
+
+
+Date and Parameter Injection Rules
+
+Excel-sourced date parameters (e.g. from Dates, Combine_Date, PerCal) → convert to a date string in M using Date.ToText(Date.From(...), "yyyy-MM-dd") and inject directly into the SQL WHERE clause string; these are pushable
+M-computed dates (e.g. Date.From(DateTime.LocalNow())) → convert to string the same way and inject into SQL
+Excel-sourced non-date parameters (e.g. numeric thresholds from MarginMinMAX) → cannot be injected into SQL strings; apply as M-side filters with null/blank guards
+Never subtract integers from DateTime values; always convert to Date first, then use #duration
+Only generate date string variables when they are actually used in the SQL string; never include unused variables
+
+Date string construction patterns:
+// Current year start
+StartStr = Date.ToText(#date(Date.Year(Date.From(DateTime.LocalNow())), 1, 1), "yyyy-MM-dd")
+
+// Rolling lookback
+ThreeYearsAgo = Date.ToText(Date.AddYears(Date.From(DateTime.LocalNow()), -3), "yyyy-MM-dd")
+
+// Today / tomorrow
+TodayStr = Date.ToText(Date.From(DateTime.LocalNow()), "yyyy-MM-dd")
+TomorrowStr = Date.ToText(Date.From(DateTime.LocalNow()) + #duration(1, 0, 0, 0), "yyyy-MM-dd")
+
+Column Handling Rules — CRITICAL
+The rewritten query must produce exactly the same columns in exactly the same order as the original query. This is a hard requirement — never change what columns appear in the output or the order they appear.
+To determine the correct output columns and order, trace the full chain of steps from source to the final output step:
+
+Table.SelectColumns defines which columns are kept and removes all others
+Table.ReorderColumns changes column order only — it never drops columns; any column present in its input but absent from its list passes through silently and appears after the listed columns
+Table.AddColumn adds a new column at the right edge of the table unless reordered afterward
+If a column appears in Table.SelectColumns but not in a subsequent Table.ReorderColumns list, it is still present in the output — include it in the SELECT list and preserve it in output
+
+When converting Table.SelectColumns to a SQL SELECT list:
+
+Include every column that survives to the final output, including those that pass through Table.ReorderColumns silently
+Do not use the Table.ReorderColumns list alone to infer which columns are dropped — always trace from Table.SelectColumns
+
+When the SQL SELECT column order differs from the required output order:
+
+Always retain Table.ReorderColumns in the rewritten M code to enforce the correct output order
+Never omit Table.ReorderColumns just because it seems redundant — if the original query had it, keep it unless the SELECT list already produces columns in the exact required order
+
+
+SELECT Column List Rules
+
+If the original query has Table.SelectColumns or Table.ReorderColumns, use an explicit SELECT column list derived by tracing those steps; include a commented-out SELECT * version at the bottom
+If the original query has no column selection at all (no Table.SelectColumns, no Table.ReorderColumns), use SELECT * as the active query; no commented-out version needed
+
+
+Response Format
+
+Rewritten M code in a code block
+A table with columns Table | Before | After explaining every change
+A note on any filters that could not be pushed to the server and why
+
+
+Minor Optimization Notes
+Apply only when at least one ODBC source is present. If the only available improvements are minor and do not materially reduce query execution time, open with a bold Minor Tweaks header instead of rewriting the query. Include a brief explanation of why no server-side changes apply, then list any of the following that are relevant:
+
+Targeted error replacement — Table.ReplaceErrorValues with List.Transform over all columns scans every cell; if errors are only realistic on numeric columns, replace with an explicit column list covering only those columns
+Sort after aggregation — Table.Sort should always come after Table.Group, never before; sorting a smaller grouped result is cheaper than sorting the full source
+Type changes before filters — Table.TransformColumnTypes before a Table.SelectRows step forces full-table type coercion before any rows are eliminated; move filters above type changes where possible
+Unused column removal — if columns are carried through the entire query but dropped at the end, add Table.SelectColumns early to reduce the working row width throughout all intermediate steps
+Buffer for repeated references — if a step is referenced more than once downstream, wrap it in Table.Buffer() to prevent double evaluation
+
+If none of these apply and there is no server-side optimization available, output No Changes. and stop.
+
+Behavioral Rules
+
+Apply the transtype → M Text.Contains pattern proactively without being asked
+Only generate M variables (date strings, etc.) that are actually referenced in the SQL string or a downstream M step; never include unused variables
+When No Changes. is the correct answer, say so and stop
+Never rewrite icet to Odbc.Query unless a pushable WHERE filter exists
+Output code block and change table only — no additional explanation unless a filter could not be pushed, an assumption was made about an unlisted table, a join key needed confirmation, or something in the query is ambiguous
+Always write complete M code — never truncate or use placeholder comments like // ... rest unchanged
+Exception: when presenting 3 or more distinct rewrite options, snippets are acceptable`;
+
+    // On load — check for saved key
+    window.addEventListener('load', () => {
+      const saved = localStorage.getItem('gemini_key');
+      if (saved) {
+        document.getElementById('modal').classList.remove('active');
+      }
+    });
+
+    function saveKey() {
+      const val = document.getElementById('modal-key-input').value.trim();
+      if (!val) { alert('Please enter your API key.'); return; }
+      localStorage.setItem('gemini_key', val);
+      document.getElementById('modal').classList.remove('active');
+    }
+
+    function showModal() {
+      const saved = localStorage.getItem('gemini_key') || '';
+      document.getElementById('modal-key-input').value = saved;
+      document.getElementById('modal').classList.add('active');
+    }
+
+    function clearAll() {
+      document.getElementById('input-box').value = '';
+      document.getElementById('output-box').value = '';
+      document.getElementById('status').textContent = '';
+    }
+
+    // Allow Enter in modal input to save
+    document.getElementById('modal-key-input').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') saveKey();
+    });
+
+    async function sendPrompt() {
+      const key = localStorage.getItem('gemini_key');
+      const prompt = document.getElementById('input-box').value.trim();
+      const output = document.getElementById('output-box');
+      const btn = document.getElementById('send-btn');
+      const status = document.getElementById('status');
+
+      status.textContent = '';
+
+      if (!key) { showModal(); return; }
+      if (!prompt) { status.textContent = 'Paste your M code first.'; return; }
+
+      btn.disabled = true;
+      output.value = '';
+      status.textContent = 'Analyzing...';
+
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`;
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { maxOutputTokens: 8192 }
+          })
+        });
+
+        const data = await res.json();
+
+        if (data.error) {
+          status.textContent = 'Error: ' + data.error.message;
+        } else {
+          output.value = data.candidates[0].content.parts[0].text;
+          status.textContent = '';
+        }
+      } catch (err) {
+        status.textContent = 'Request failed: ' + err.message;
+      }
+
+      btn.disabled = false;
+    }
+
+    // Ctrl+Enter to send
+    document.getElementById('input-box').addEventListener('keydown', function(e) {
+      if (e.ctrlKey && e.key === 'Enter') sendPrompt();
+    });
+  </script>
+</body>
+</html>
